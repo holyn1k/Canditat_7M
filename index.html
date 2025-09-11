@@ -1,9 +1,9 @@
-<!DOCTYPE html>
+привет <!DOCTYPE html>
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>HolyВыборы REST</title>
+<title>HolyВыборы RT</title>
 <style>
 body{font-family:sans-serif; padding:20px;}
 #main,#adminPanel,#results{margin-top:20px;}
@@ -12,7 +12,8 @@ button{margin:5px;}
 </style>
 <script>
 const projectId = "canditat-f581e";
-const baseURL = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents`;
+const apiKey = "AIzaSyB0b1Tufdw29dA0TySB37FGOygCmvDN13c";
+const baseURL = `https://firebase.google.com/docs/firestore/enterprise/supported-features-80`;
 
 const adminEmail = "holyn1k3@gmail.com";
 let currentUser = null;
@@ -21,7 +22,7 @@ let votingFinished = false;
 
 // REST API helper
 async function firestoreGet(collection){
-  const res = await fetch(`${baseURL}/${collection}`);
+  const res = await fetch(`${baseURL}/${collection}?key=${apiKey}`);
   const data = await res.json();
   if(data.documents) return data.documents;
   return [];
@@ -29,7 +30,7 @@ async function firestoreGet(collection){
 
 async function firestoreCreateDoc(collection, id, fields){
   const body = {fields};
-  await fetch(`${baseURL}/${collection}?documentId=${id}`, {
+  await fetch(`${baseURL}/${collection}?documentId=${id}&key=${apiKey}`, {
     method: "POST",
     headers: {"Content-Type":"application/json"},
     body: JSON.stringify(body)
@@ -38,11 +39,15 @@ async function firestoreCreateDoc(collection, id, fields){
 
 async function firestoreUpdateDoc(collection, id, fields){
   const body = {fields};
-  await fetch(`${baseURL}/${collection}/${id}?currentDocument.exists=true`, {
+  await fetch(`${baseURL}/${collection}/${id}?currentDocument.exists=true&key=${apiKey}`, {
     method: "PATCH",
     headers: {"Content-Type":"application/json"},
     body: JSON.stringify(body)
   });
+}
+
+async function firestoreDeleteDoc(collection, id){
+  await fetch(`${baseURL}/${collection}/${id}?key=${apiKey}`, {method:"DELETE"});
 }
 
 // Вход
@@ -81,11 +86,10 @@ function startVoting(){ votingStarted=true; alert("Голосование нач
 async function vote(id){
   if(!votingStarted) return alert("Голосование ещё не началось!");
   if(votingFinished) return alert("Голосование завершено!");
+  
   const candidates = await firestoreGet("candidates");
   const cand = candidates.find(c=>c.name.split("/").pop()===id);
   if(!cand) return alert("Кандидат не найден!");
-
-  // Увеличиваем голоса
   const votes = parseInt(cand.fields.votes.integerValue || 0) + 1;
   await firestoreUpdateDoc("candidates", id, {votes:{integerValue:votes}});
   alert("Ваш голос учтён!");
@@ -131,7 +135,7 @@ async function startOver(){
   const candidates = await firestoreGet("candidates");
   for(const c of candidates){
     const id = c.name.split("/").pop();
-    await fetch(`${baseURL}/candidates/${id}`,{method:"DELETE"});
+    await firestoreDeleteDoc("candidates", id);
   }
   votingStarted=false; votingFinished=false;
   document.getElementById("results").innerHTML="";
@@ -148,7 +152,6 @@ async function loadCandidates(){
     const id = c.name.split("/").pop();
     const name = c.fields.name.stringValue;
     const desc = c.fields.desc.stringValue;
-    const votes = c.fields.votes.integerValue || 0;
     const div = document.createElement("div");
     div.className="candidate";
     div.innerHTML = `<h3>${name}</h3><p>${desc}</p>
