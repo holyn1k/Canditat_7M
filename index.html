@@ -16,7 +16,7 @@ button{margin:5px;}
 <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-firestore-compat.js"></script>
 
 <script>
-// Конфиг Firebase
+// Firebase конфиг
 const firebaseConfig = {
   apiKey: "AIzaSyB0b1Tufdw29dA0TySB37FGOygCmvDN13c",
   authDomain: "canditat-f581e.firebaseapp.com",
@@ -27,7 +27,7 @@ const firebaseConfig = {
   measurementId: "G-7SD5YN9NBF"
 };
 
-// Инициализация Firebase
+// Инициализация
 firebase.initializeApp(firebaseConfig);
 const db = firebase.firestore();
 
@@ -50,7 +50,8 @@ function loginUser(){
   const userRef = db.collection("users").doc(currentUser);
   userRef.get().then(docSnap=>{
     if(!docSnap.exists){
-      userRef.set({name:currentUser,isCandidate:false,hasVoted:false});
+      userRef.set({name:currentUser,isCandidate:false,hasVoted:false})
+        .catch(err=>alert("Ошибка при создании пользователя: "+err));
     }
   });
 
@@ -62,11 +63,16 @@ function loginUser(){
 // Стать кандидатом
 function becomeCandidate(){
   const desc = prompt("Введите описание себя:");
-  if(!desc) return;
+  if(!desc) return alert("Описание не может быть пустым!");
+  if(!currentUser) return alert("Ошибка: currentUser пустой!");
+
   const candRef = db.collection("candidates").doc(currentUser);
-  candRef.set({name:currentUser, desc:desc, votes:0});
-  db.collection("users").doc(currentUser).update({isCandidate:true});
-  alert("Вы зарегистрированы как кандидат!");
+  candRef.set({name: currentUser, desc: desc, votes: 0})
+    .then(()=> {
+      db.collection("users").doc(currentUser).update({isCandidate:true});
+      alert("Вы зарегистрированы как кандидат!");
+    })
+    .catch(err=>alert("Ошибка при сохранении кандидата: "+err));
 }
 
 // Начать голосование
@@ -80,14 +86,18 @@ function startVoting(){
 function vote(id){
   if(!votingStarted) return alert("Голосование ещё не началось!");
   if(votingFinished) return alert("Голосование завершено!");
+  
   const userRef = db.collection("users").doc(currentUser);
   userRef.get().then(docSnap=>{
     if(docSnap.data().hasVoted) return alert("Вы уже голосовали!");
+    
     const candRef = db.collection("candidates").doc(id);
     candRef.get().then(cSnap=>{
-      candRef.update({votes:(cSnap.data().votes||0)+1});
-      userRef.update({hasVoted:true});
-      alert("Ваш голос учтён!");
+      const votes = (cSnap.data().votes || 0) + 1;
+      candRef.update({votes})
+        .then(()=> userRef.update({hasVoted:true}))
+        .then(()=> alert("Ваш голос учтён!"))
+        .catch(err=>alert("Ошибка при голосовании: "+err));
     });
   });
 }
@@ -109,6 +119,7 @@ function displayWinner(winner,candidates){
   resultsDiv.innerHTML = `<h2>Победитель: ${winner.name}</h2>
     <p>${winner.desc}</p>
     <p>Голосов: ${winner.votes}</p>`;
+  
   if(currentUser === adminEmail){
     const btn = document.createElement("button");
     btn.innerText = "Переизбрать депутата";
