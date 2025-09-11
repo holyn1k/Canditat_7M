@@ -79,7 +79,7 @@ function becomeCandidate(){
 function startVoting(){
   votingStarted = true;
   alert("Голосование началось!");
-  loadCandidates(); // обновим кнопки голосования
+  loadCandidates(); 
 }
 
 // Голосовать
@@ -153,9 +153,9 @@ function startOver(){
   alert("Система сброшена!");
 }
 
-// Загрузка кандидатов
+// Загрузка кандидатов через get() (обновление каждые 5 секунд)
 function loadCandidates(){
-  db.collection("candidates").onSnapshot(snapshot=>{
+  db.collection("candidates").get().then(snapshot=>{
     const div = document.getElementById("candidates");
     div.innerHTML="";
     snapshot.forEach(docSnap=>{
@@ -166,13 +166,15 @@ function loadCandidates(){
         ${votingStarted && !votingFinished ? `<button onclick="vote('${docSnap.id}')">Голосовать</button>`:""}`;
       div.appendChild(item);
     });
-  });
+  }).catch(err=>console.log("Ошибка загрузки кандидатов:",err));
 }
 
 // Автовход
 window.onload = ()=>{
   const saved = localStorage.getItem("username");
   if(saved){ document.getElementById("username").value=saved; loginUser(); }
+  // Обновление кандидатов каждые 5 секунд
+  setInterval(()=>{ if(currentUser) loadCandidates(); }, 5000);
 }
 </script>
 </head>
