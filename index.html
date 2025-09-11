@@ -3,19 +3,20 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>HolyВыборы</title>
+<title>holyВыборы</title>
 <style>
-body{font-family:sans-serif;padding:20px;}
-#main,#adminPanel,#results{margin-top:20px;}
-div.candidate{border:1px solid #ccc;padding:10px;margin-bottom:10px;}
-button{margin:5px;}
+body { font-family: sans-serif; padding: 20px; background: #f0f0f0; }
+#main, #adminPanel, #results { margin-top: 20px; }
+div.candidate { border: 1px solid #ccc; padding: 10px; margin-bottom: 10px; background: #fff; border-radius: 5px; }
+button { margin: 5px; padding: 5px 10px; border-radius: 4px; cursor: pointer; }
+button:hover { background: #ddd; }
 </style>
 <script>
-const API_BASE = "https://holy-vybory-holyn1k3.replit.app"; 
+const API_BASE = "https://js-ashen-sigma.vercel.app/"; // <-- замени на URL своего сервера
 const adminEmail = "holyn1k3@gmail.com";
 let currentUser = null;
-let votingStarted=false;
-let votingFinished=false;
+let votingStarted = false;
+let votingFinished = false;
 
 // Вход
 function loginUser(){
@@ -51,14 +52,37 @@ async function voteCandidate(name){
   loadCandidates();
 }
 
-// Начать/Закончить/Сброс (админ)
-async function startVoting(){ await fetch(API_BASE+"/start",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({user:currentUser})}); votingStarted=true; loadCandidates(); }
-async function finishVoting(){ await fetch(API_BASE+"/finish",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({user:currentUser})}); votingFinished=true; showWinner(); }
-async function resetSystem(){ await fetch(API_BASE+"/reset",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({user:currentUser})}); votingStarted=false; votingFinished=false; document.getElementById("results").innerHTML=""; loadCandidates(); }
+// Админские функции
+async function startVoting(){ 
+  await fetch(`${API_BASE}/start`,{
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({user:currentUser})
+  }); 
+  votingStarted=true; loadCandidates(); 
+}
+async function finishVoting(){ 
+  await fetch(`${API_BASE}/finish`,{
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({user:currentUser})
+  }); 
+  votingFinished=true; showWinner(); 
+}
+async function resetSystem(){ 
+  await fetch(`${API_BASE}/reset`,{
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({user:currentUser})
+  }); 
+  votingStarted=false; votingFinished=false; 
+  document.getElementById("results").innerHTML="";
+  loadCandidates(); 
+}
 
 // Загрузка кандидатов
 async function loadCandidates(){
-  const data = await (await fetch(API_BASE+"/candidates")).json();
+  const data = await (await fetch(`${API_BASE}/candidates`)).json();
   votingStarted = data.votingStarted;
   votingFinished = data.votingFinished;
   const candidatesDiv = document.getElementById("candidates");
@@ -73,7 +97,7 @@ async function loadCandidates(){
 
 // Показ победителя
 async function showWinner(){
-  const data = await (await fetch(API_BASE+"/candidates")).json();
+  const data = await (await fetch(`${API_BASE}/candidates`)).json();
   if(Object.keys(data.candidates).length===0) return;
   let winner = Object.entries(data.candidates).sort((a,b)=>b[1].votes-a[1].votes)[0];
   document.getElementById("results").innerHTML=`<h2>Победитель: ${winner[0]}</h2><p>${winner[1].desc}</p><p>Голосов: ${winner[1].votes}</p>`;
