@@ -5,12 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>HolyВыборы</title>
 <style>
-  body{font-family:sans-serif; padding:20px;}
-  #main, #adminPanel, #results{margin-top:20px;}
-  div.candidate{border:1px solid #ccc; padding:10px; margin-bottom:10px;}
+body{font-family:sans-serif; padding:20px;}
+#main,#adminPanel,#results{margin-top:20px;}
+div.candidate{border:1px solid #ccc;padding:10px;margin-bottom:10px;}
 </style>
+
+<!-- Подключение Firebase глобально -->
 <script src="https://www.gstatic.com/firebasejs/10.12.3/firebase-app.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.3/firebase-firestore.js"></script>
+
 <script>
 const firebaseConfig = {
   apiKey: "AIzaSyB0b1Tufdw29dA0TySB37FGOygCmvDN13c",
@@ -22,6 +25,7 @@ const firebaseConfig = {
   measurementId: "G-7SD5YN9NBF"
 };
 
+// Инициализация
 firebase.initializeApp(firebaseConfig);
 const db = firebase.firestore();
 
@@ -44,7 +48,7 @@ function loginUser(){
   const userRef = db.collection("users").doc(currentUser);
   userRef.get().then(docSnap=>{
     if(!docSnap.exists){
-      userRef.set({name:currentUser, isCandidate:false, hasVoted:false});
+      userRef.set({name:currentUser,isCandidate:false,hasVoted:false});
     }
   });
 
