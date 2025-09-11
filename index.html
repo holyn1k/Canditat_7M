@@ -2,189 +2,173 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
-  <title>Выборы депутата 7М класса</title>
-  <style>
-    body { font-family: Arial, sans-serif; background:#f4f4f4; text-align:center; }
-    #app { margin-top:40px; }
-    button { padding:10px 20px; margin:5px; border:none; border-radius:6px; cursor:pointer; }
-    .admin { background:#222; color:#fff; }
-    .candidate { background:#1976d2; color:#fff; }
-    .vote { background:#4caf50; color:#fff; }
-  </style>
-</head>
-<body>
-  <h1>🗳️ Выборы депутата 7М класса</h1>
-  <div id="app">
-    <button id="login">Войти через Google</button>
-    <button id="logout" style="display:none;">Выйти</button>
-    <p id="user"></p>
-
-    <div id="adminPanel" style="display:none; margin-top:20px;">
-      <h2>Админ-панель</h2>
-      <input id="candidateName" placeholder="Имя кандидата">
-      <button id="addCandidate" class="admin">Добавить кандидата</button>
-      <div id="candidatesList"></div>
-      <button id="startVote" class="admin">Начать голосование</button>
-      <button id="endVote" class="admin">Закончить голосование</button>
-      <button id="chooseWinner" class="admin">Выбрать победителя</button>
-      <p id="results"></p>
-    </div>
-
-    <div id="userPanel" style="display:none; margin-top:20px;">
-      <h2>Кандидаты</h2>
-      <div id="voteArea"></div>
-      <button id="beCandidate" class="candidate">Выдвинуться кандидатом</button>
-    </div>
-  </div>
-
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HolyВыборы депутата 7М</title>
   <script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
-    import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.3/firebase-app.js";
+    import { getFirestore, collection, addDoc, doc, getDocs, updateDoc, onSnapshot, deleteDoc } from "https://www.gstatic.com/firebasejs/10.12.3/firebase-firestore.js";
+    import { getStorage, ref, uploadBytes, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.12.3/firebase-storage.js";
 
+    // Firebase config
     const firebaseConfig = {
       apiKey: "AIzaSyB0b1Tufdw29dA0TySB37FGOygCmvDN13c",
       authDomain: "canditat-f581e.firebaseapp.com",
       projectId: "canditat-f581e",
-      storageBucket: "canditat-f581e.firebasestorage.app",
+      storageBucket: "canditat-f581e.appspot.com",
       messagingSenderId: "696110380405",
       appId: "1:696110380405:web:834f820e3fa1bfd96e0f3c",
       measurementId: "G-7SD5YN9NBF"
     };
 
     const app = initializeApp(firebaseConfig);
-    const auth = getAuth(app);
-    const provider = new GoogleAuthProvider();
-    setPersistence(auth, browserLocalPersistence);
+    const db = getFirestore(app);
+    const storage = getStorage(app);
 
-    // Глобальные переменные
-    let candidates = JSON.parse(localStorage.getItem("candidates")) || [];
-    let votes = JSON.parse(localStorage.getItem("votes")) || {};
-    let votingActive = JSON.parse(localStorage.getItem("votingActive")) || false;
     let currentUser = null;
+    const adminEmail = "holyn1k3@gmail.com";
+    let votingStarted = false;
+    let votingFinished = false;
 
-    // кнопки
-    const loginBtn = document.getElementById("login");
-    const logoutBtn = document.getElementById("logout");
-    const userEl = document.getElementById("user");
+    // DOM Elements
+    const loginDiv = document.getElementById("login");
+    const mainDiv = document.getElementById("main");
+    const voteDiv = document.getElementById("voteSection");
+    const candidatesDiv = document.getElementById("candidates");
+    const resultsDiv = document.getElementById("results");
     const adminPanel = document.getElementById("adminPanel");
-    const userPanel = document.getElementById("userPanel");
-    const voteArea = document.getElementById("voteArea");
-    const candidatesList = document.getElementById("candidatesList");
-    const resultsEl = document.getElementById("results");
 
-    // Войти
-    loginBtn.addEventListener("click", () => {
-      signInWithPopup(auth, provider).catch((err) => console.error(err));
-    });
+    // Вход пользователя
+    window.loginUser = async function() {
+      const nameInput = document.getElementById("username");
+      const name = nameInput.value.trim();
+      if(!name) return alert("Введите имя!");
+      currentUser = name;
+      localStorage.setItem("username", name);
+      loginDiv.style.display = "none";
+      mainDiv.style.display = "block";
 
-    // Выйти
-    logoutBtn.addEventListener("click", () => {
-      signOut(auth);
-    });
-
-    // Слушатель входа
-    onAuthStateChanged(auth, (user) => {
-      if (user) {
-        currentUser = user;
-        userEl.innerText = "👤 " + user.displayName + " (" + user.email + ")";
-        loginBtn.style.display = "none";
-        logoutBtn.style.display = "block";
-
-        if (user.email === "holyn1k3@gmail.com") {
-          adminPanel.style.display = "block";
-          userPanel.style.display = "none";
-          renderCandidatesAdmin();
-        } else {
-          adminPanel.style.display = "none";
-          userPanel.style.display = "block";
-          renderCandidatesUser();
-        }
-      } else {
-        currentUser = null;
-        userEl.innerText = "";
-        loginBtn.style.display = "block";
-        logoutBtn.style.display = "none";
-        adminPanel.style.display = "none";
-        userPanel.style.display = "none";
+      if(currentUser === adminEmail) {
+        adminPanel.style.display = "block";
       }
-    });
-
-    // ===== Админ =====
-    document.getElementById("addCandidate").addEventListener("click", () => {
-      const name = document.getElementById("candidateName").value.trim();
-      if (name && !candidates.includes(name)) {
-        candidates.push(name);
-        localStorage.setItem("candidates", JSON.stringify(candidates));
-        renderCandidatesAdmin();
-        document.getElementById("candidateName").value = "";
-      }
-    });
-
-    document.getElementById("startVote").addEventListener("click", () => {
-      votingActive = true;
-      localStorage.setItem("votingActive", true);
-      renderCandidatesUser();
-    });
-
-    document.getElementById("endVote").addEventListener("click", () => {
-      votingActive = false;
-      localStorage.setItem("votingActive", false);
-      showResults();
-    });
-
-    document.getElementById("chooseWinner").addEventListener("click", () => {
-      let max = -1, winner = "";
-      for (let c of candidates) {
-        let count = Object.values(votes).filter(v => v === c).length;
-        if (count > max) {
-          max = count;
-          winner = c;
-        }
-      }
-      resultsEl.innerText = "🏆 Победитель: " + (winner || "никто");
-    });
-
-    function renderCandidatesAdmin() {
-      candidatesList.innerHTML = "<h3>Кандидаты:</h3>" + candidates.map(c => "<p>" + c + "</p>").join("");
+      loadCandidates();
     }
 
-    function showResults() {
-      let text = "Результаты:\n";
-      for (let c of candidates) {
-        let count = Object.values(votes).filter(v => v === c).length;
-        let percent = candidates.length > 0 ? ((count / Object.keys(votes).length) * 100).toFixed(1) : 0;
-        text += c + ": " + count + " голосов (" + percent + "%)\n";
-      }
-      resultsEl.innerText = text;
+    // Стать кандидатом
+    window.becomeCandidate = async function() {
+      const desc = prompt("Введите описание себя:");
+      const fileInput = document.createElement("input");
+      fileInput.type = "file";
+      fileInput.accept = "image/*";
+      fileInput.onchange = async e => {
+        const file = e.target.files[0];
+        if(!file) return;
+        const storageRef = ref(storage, `candidates/${currentUser}_${Date.now()}`);
+        await uploadBytes(storageRef, file);
+        const photoURL = await getDownloadURL(storageRef);
+        await addDoc(collection(db,"candidates"), { name: currentUser, desc, photoURL, votes: 0 });
+        alert("Вы зарегистрированы как кандидат!");
+      };
+      fileInput.click();
     }
 
-    // ===== Пользователи =====
-    document.getElementById("beCandidate").addEventListener("click", () => {
-      if (currentUser && !candidates.includes(currentUser.displayName)) {
-        candidates.push(currentUser.displayName);
-        localStorage.setItem("candidates", JSON.stringify(candidates));
-        renderCandidatesUser();
-      }
-    });
+    // Начать голосование (админ)
+    window.startVoting = async function() {
+      votingStarted = true;
+      alert("Голосование началось!");
+      renderCandidates();
+    }
 
-    function renderCandidatesUser() {
-      voteArea.innerHTML = "";
-      if (!votingActive) {
-        voteArea.innerHTML = "<p>⏳ Ждите начала голосования</p>";
-        return;
+    // Голосовать
+    window.vote = async function(id) {
+      if(!votingStarted) return alert("Голосование еще не началось!");
+      if(votingFinished) return alert("Голосование завершено!");
+      const voteDoc = doc(db,"candidates",id);
+      const snap = await voteDoc.get();
+      await updateDoc(voteDoc,{ votes: (snap.data().votes || 0) + 1 });
+      alert("Ваш голос учтён!");
+      renderCandidates();
+    }
+
+    // Завершить голосование и показать результаты (админ)
+    window.finishVoting = async function() {
+      votingFinished = true;
+      const snapshot = await getDocs(collection(db,"candidates"));
+      let maxVotes = -1;
+      let winner = null;
+      snapshot.forEach(docSnap => {
+        const data = docSnap.data();
+        if(data.votes > maxVotes) { maxVotes = data.votes; winner = data; }
+      });
+      if(winner) {
+        resultsDiv.innerHTML = `<h2>Победитель: ${winner.name}</h2><img src="${winner.photoURL}" width="200"><p>${winner.desc}</p>`;
       }
-      candidates.forEach(c => {
-        let btn = document.createElement("button");
-        btn.innerText = "Голос за " + c;
-        btn.className = "vote";
-        btn.onclick = () => {
-          votes[currentUser.uid] = c;
-          localStorage.setItem("votes", JSON.stringify(votes));
-          alert("Голос принят за " + c);
-        };
-        voteArea.appendChild(btn);
+    }
+
+    // Начать сначала (админ)
+    window.startOver = async function() {
+      const snapshot = await getDocs(collection(db,"candidates"));
+      snapshot.forEach(async docSnap => {
+        await deleteDoc(doc(db,"candidates",docSnap.id));
+      });
+      votingStarted = false;
+      votingFinished = false;
+      resultsDiv.innerHTML = "";
+      renderCandidates();
+      alert("Система сброшена!");
+    }
+
+    // Загрузка кандидатов
+    async function loadCandidates() {
+      onSnapshot(collection(db,"candidates"), snapshot => {
+        renderCandidates(snapshot);
       });
     }
+
+    function renderCandidates(snapshot) {
+      candidatesDiv.innerHTML = "";
+      snapshot?.forEach(docSnap => {
+        const cand = docSnap.data();
+        const div = document.createElement("div");
+        div.innerHTML = `<h3>${cand.name}</h3>
+          <img src="${cand.photoURL}" width="100">
+          <p>${cand.desc}</p>
+          ${votingStarted && !votingFinished ? `<button onclick="vote('${docSnap.id}')">Голосовать</button>` : ""}`;
+        candidatesDiv.appendChild(div);
+      });
+    }
+
+    // Автовход
+    window.onload = () => {
+      const savedUser = localStorage.getItem("username");
+      if(savedUser) {
+        document.getElementById("username").value = savedUser;
+        window.loginUser();
+      }
+    }
   </script>
+</head>
+<body>
+  <div id="login">
+    <input type="text" id="username" placeholder="Введите имя">
+    <button onclick="loginUser()">Войти</button>
+  </div>
+
+  <div id="main" style="display:none;">
+    <button onclick="becomeCandidate()">Стать кандидатом</button>
+    <button onclick="alert('Ждем голосование')">Ждать голосование</button>
+
+    <div id="adminPanel" style="display:none;">
+      <button onclick="startVoting()">Начать голосование</button>
+      <button onclick="finishVoting()">Готово</button>
+      <button onclick="startOver()">Сначала</button>
+    </div>
+
+    <div id="voteSection">
+      <h2>Кандидаты:</h2>
+      <div id="candidates"></div>
+    </div>
+
+    <div id="results"></div>
+  </div>
 </body>
 </html>
