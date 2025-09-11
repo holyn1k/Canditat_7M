@@ -3,38 +3,47 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>HolyВыборы</title>
+<title>HolyВыборы REST</title>
 <style>
 body{font-family:sans-serif; padding:20px;}
 #main,#adminPanel,#results{margin-top:20px;}
 div.candidate{border:1px solid #ccc;padding:10px;margin-bottom:10px;}
 button{margin:5px;}
 </style>
-
-<!-- Firebase 9 compat -->
-<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-firestore-compat.js"></script>
-
 <script>
-// Firebase конфиг
-const firebaseConfig = {
-  apiKey: "AIzaSyB0b1Tufdw29dA0TySB37FGOygCmvDN13c",
-  authDomain: "canditat-f581e.firebaseapp.com",
-  projectId: "canditat-f581e",
-  storageBucket: "canditat-f581e.appspot.com",
-  messagingSenderId: "696110380405",
-  appId: "1:696110380405:web:834f820e3fa1bfd96e0f3c",
-  measurementId: "G-7SD5YN9NBF"
-};
-
-// Инициализация Firebase
-firebase.initializeApp(firebaseConfig);
-const db = firebase.firestore();
+const projectId = "canditat-f581e";
+const baseURL = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents`;
 
 const adminEmail = "holyn1k3@gmail.com";
 let currentUser = null;
 let votingStarted = false;
 let votingFinished = false;
+
+// REST API helper
+async function firestoreGet(collection){
+  const res = await fetch(`${baseURL}/${collection}`);
+  const data = await res.json();
+  if(data.documents) return data.documents;
+  return [];
+}
+
+async function firestoreCreateDoc(collection, id, fields){
+  const body = {fields};
+  await fetch(`${baseURL}/${collection}?documentId=${id}`, {
+    method: "POST",
+    headers: {"Content-Type":"application/json"},
+    body: JSON.stringify(body)
+  });
+}
+
+async function firestoreUpdateDoc(collection, id, fields){
+  const body = {fields};
+  await fetch(`${baseURL}/${collection}/${id}?currentDocument.exists=true`, {
+    method: "PATCH",
+    headers: {"Content-Type":"application/json"},
+    body: JSON.stringify(body)
+  });
+}
 
 // Вход
 function loginUser(){
@@ -46,79 +55,58 @@ function loginUser(){
 
   document.getElementById("login").style.display = "none";
   document.getElementById("main").style.display = "block";
-
-  const userRef = db.collection("users").doc(currentUser);
-  userRef.get().then(docSnap=>{
-    if(!docSnap.exists){
-      userRef.set({name:currentUser,isCandidate:false,hasVoted:false})
-        .catch(err=>console.log("Ошибка при создании пользователя:", err));
-    }
-  });
-
   if(currentUser === adminEmail) document.getElementById("adminPanel").style.display = "block";
 
-  loadCandidates(); 
+  loadCandidates();
 }
 
 // Стать кандидатом
-function becomeCandidate(){
+async function becomeCandidate(){
   const desc = prompt("Введите описание себя:");
   if(!desc) return alert("Описание не может быть пустым!");
-  if(!currentUser) return alert("Ошибка: currentUser пустой!");
-
-  const candRef = db.collection("candidates").doc(currentUser);
-  candRef.set({name: currentUser, desc: desc, votes: 0})
-    .then(()=> {
-      db.collection("users").doc(currentUser).update({isCandidate:true});
-      alert("Вы зарегистрированы как кандидат!");
-    })
-    .catch(err=>console.log("Ошибка при сохранении кандидата:", err));
+  const fields = {
+    name:{stringValue: currentUser},
+    desc:{stringValue: desc},
+    votes:{integerValue: 0}
+  };
+  await firestoreCreateDoc("candidates", currentUser, fields);
+  alert("Вы зарегистрированы как кандидат!");
+  loadCandidates();
 }
 
 // Начать голосование
-function startVoting(){
-  votingStarted = true;
-  alert("Голосование началось!");
-  loadCandidates(); 
-}
+function startVoting(){ votingStarted=true; alert("Голосование началось!"); loadCandidates(); }
 
 // Голосовать
-function vote(id){
+async function vote(id){
   if(!votingStarted) return alert("Голосование ещё не началось!");
   if(votingFinished) return alert("Голосование завершено!");
-  
-  const userRef = db.collection("users").doc(currentUser);
-  userRef.get().then(docSnap=>{
-    if(docSnap.data().hasVoted) return alert("Вы уже голосовали!");
-    
-    const candRef = db.collection("candidates").doc(id);
-    candRef.get().then(cSnap=>{
-      const votes = (cSnap.data().votes || 0) + 1;
-      candRef.update({votes})
-        .then(()=> userRef.update({hasVoted:true}))
-        .then(()=> alert("Ваш голос учтён!"))
-        .catch(err=>console.log("Ошибка при голосовании:", err));
-    });
-  });
+  const candidates = await firestoreGet("candidates");
+  const cand = candidates.find(c=>c.name.split("/").pop()===id);
+  if(!cand) return alert("Кандидат не найден!");
+
+  // Увеличиваем голоса
+  const votes = parseInt(cand.fields.votes.integerValue || 0) + 1;
+  await firestoreUpdateDoc("candidates", id, {votes:{integerValue:votes}});
+  alert("Ваш голос учтён!");
+  loadCandidates();
 }
 
 // Завершить голосование
-function finishVoting(){
-  votingFinished = true;
-  db.collection("candidates").get().then(snapshot=>{
-    let candidates=[];
-    snapshot.forEach(docSnap=>candidates.push({id:docSnap.id,...docSnap.data()}));
-    candidates.sort((a,b)=>b.votes-a.votes);
-    if(candidates.length>0) displayWinner(candidates[0],candidates);
-  });
+async function finishVoting(){
+  votingFinished=true;
+  const candidates = await firestoreGet("candidates");
+  if(candidates.length===0) return alert("Нет кандидатов!");
+  candidates.sort((a,b)=>parseInt(b.fields.votes.integerValue||0) - parseInt(a.fields.votes.integerValue||0));
+  displayWinner(candidates[0], candidates);
 }
 
 // Показ победителя
 function displayWinner(winner,candidates){
   const resultsDiv = document.getElementById("results");
-  resultsDiv.innerHTML = `<h2>Победитель: ${winner.name}</h2>
-    <p>${winner.desc}</p>
-    <p>Голосов: ${winner.votes}</p>`;
+  resultsDiv.innerHTML = `<h2>Победитель: ${winner.fields.name.stringValue}</h2>
+    <p>${winner.fields.desc.stringValue}</p>
+    <p>Голосов: ${winner.fields.votes.integerValue}</p>`;
   
   if(currentUser === adminEmail){
     const btn = document.createElement("button");
@@ -130,50 +118,50 @@ function displayWinner(winner,candidates){
 
 // Переизбрать вручную
 function manualWinnerSelection(candidates){
-  let names = candidates.map(c=>c.name).join("\n");
+  let names = candidates.map(c=>c.fields.name.stringValue).join("\n");
   let choice = prompt("Выберите нового победителя:\n"+names);
   if(!choice) return;
-  const selected = candidates.find(c=>c.name===choice);
+  const selected = candidates.find(c=>c.fields.name.stringValue===choice);
   if(!selected) return alert("Кандидат не найден!");
-  displayWinner(selected,candidates);
+  displayWinner(selected, candidates);
 }
 
 // Сброс системы
-function startOver(){
-  db.collection("candidates").get().then(snapshot=>{
-    snapshot.forEach(doc=>db.collection("candidates").doc(doc.id).delete());
-  });
-  db.collection("users").get().then(snapshot=>{
-    snapshot.forEach(doc=>{
-      db.collection("users").doc(doc.id).update({hasVoted:false,isCandidate:false});
-    });
-  });
+async function startOver(){
+  const candidates = await firestoreGet("candidates");
+  for(const c of candidates){
+    const id = c.name.split("/").pop();
+    await fetch(`${baseURL}/candidates/${id}`,{method:"DELETE"});
+  }
   votingStarted=false; votingFinished=false;
   document.getElementById("results").innerHTML="";
+  loadCandidates();
   alert("Система сброшена!");
 }
 
-// Загрузка кандидатов через get() каждые 5 секунд
-function loadCandidates(){
-  db.collection("candidates").get().then(snapshot=>{
-    const div = document.getElementById("candidates");
-    div.innerHTML="";
-    snapshot.forEach(docSnap=>{
-      const c = docSnap.data();
-      const item = document.createElement("div");
-      item.className = "candidate";
-      item.innerHTML = `<h3>${c.name}</h3><p>${c.desc}</p>
-        ${votingStarted && !votingFinished ? `<button onclick="vote('${docSnap.id}')">Голосовать</button>`:""}`;
-      div.appendChild(item);
-    });
-  }).catch(err=>console.log("Ошибка загрузки кандидатов:", err));
+// Загрузка кандидатов каждые 5 секунд
+async function loadCandidates(){
+  const candidatesDiv = document.getElementById("candidates");
+  candidatesDiv.innerHTML="";
+  const candidates = await firestoreGet("candidates");
+  for(const c of candidates){
+    const id = c.name.split("/").pop();
+    const name = c.fields.name.stringValue;
+    const desc = c.fields.desc.stringValue;
+    const votes = c.fields.votes.integerValue || 0;
+    const div = document.createElement("div");
+    div.className="candidate";
+    div.innerHTML = `<h3>${name}</h3><p>${desc}</p>
+      ${votingStarted && !votingFinished ? `<button onclick="vote('${id}')">Голосовать</button>`:""}`;
+    candidatesDiv.appendChild(div);
+  }
 }
 
-// Автовход и автообновление
+// Автовход
 window.onload = ()=>{
   const saved = localStorage.getItem("username");
   if(saved){ document.getElementById("username").value=saved; loginUser(); }
-  setInterval(()=>{ if(currentUser) loadCandidates(); }, 5000);
+  setInterval(()=>{ if(currentUser) loadCandidates(); },5000);
 }
 </script>
 </head>
