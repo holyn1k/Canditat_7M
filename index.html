@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HolyВыборы</title>
+<style>
+body{font-family:sans-serif;padding:20px;}
+#main,#adminPanel,#results{margin-top:20px;}
+div.candidate{border:1px solid #ccc;padding:10px;margin-bottom:10px;}
+button{margin:5px;}
+</style>
+<script>
+const API_BASE = "https://YOUR-REPL-URL.repl.co"; // <-- замените на ваш Replit URL
+const adminEmail = "holyn1k3@gmail.com";
+let currentUser = null;
+let votingStarted=false;
+let votingFinished=false;
+
+// Вход
+function loginUser(){
+  const name = document.getElementById("username").value.trim();
+  if(!name) return alert("Введите имя!");
+  currentUser = name;
+  localStorage.setItem("username", name);
+  document.getElementById("login").style.display="none";
+  document.getElementById("main").style.display="block";
+  if(currentUser===adminEmail) document.getElementById("adminPanel").style.display="block";
+  loadCandidates();
+}
+
+// Стать кандидатом
+async function becomeCandidate(){
+  const desc = prompt("Введите описание себя:");
+  if(!desc) return;
+  await fetch(`${API_BASE}/candidate`,{
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({name:currentUser,desc})
+  });
+  loadCandidates();
+}
+
+// Голосовать
+async function voteCandidate(name){
+  await fetch(`${API_BASE}/vote`,{
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({name})
+  });
+  loadCandidates();
+}
+
+// Начать/Закончить/Сброс (админ)
+async function startVoting(){ await fetch(API_BASE+"/start",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({user:currentUser})}); votingStarted=true; loadCandidates(); }
+async function finishVoting(){ await fetch(API_BASE+"/finish",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({user:currentUser})}); votingFinished=true; showWinner(); }
+async function resetSystem(){ await fetch(API_BASE+"/reset",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({user:currentUser})}); votingStarted=false; votingFinished=false; document.getElementById("results").innerHTML=""; loadCandidates(); }
+
+// Загрузка кандидатов
+async function loadCandidates(){
+  const data = await (await fetch(API_BASE+"/candidates")).json();
+  votingStarted = data.votingStarted;
+  votingFinished = data.votingFinished;
+  const candidatesDiv = document.getElementById("candidates");
+  candidatesDiv.innerHTML="";
+  for(const [name,obj] of Object.entries(data.candidates)){
+    const div = document.createElement("div");
+    div.className="candidate";
+    div.innerHTML=`<h3>${name}</h3><p>${obj.desc}</p>${votingStarted&&!votingFinished?`<button onclick="voteCandidate('${name}')">Голосовать</button>`:""}`;
+    candidatesDiv.appendChild(div);
+  }
+}
+
+// Показ победителя
+async function showWinner(){
+  const data = await (await fetch(API_BASE+"/candidates")).json();
+  if(Object.keys(data.candidates).length===0) return;
+  let winner = Object.entries(data.candidates).sort((a,b)=>b[1].votes-a[1].votes)[0];
+  document.getElementById("results").innerHTML=`<h2>Победитель: ${winner[0]}</h2><p>${winner[1].desc}</p><p>Голосов: ${winner[1].votes}</p>`;
+}
+
+// Автовход
+window.onload=()=>{
+  const saved = localStorage.getItem("username");
+  if(saved){ document.getElementById("username").value=saved; loginUser(); }
+  setInterval(()=>{ if(currentUser) loadCandidates(); },5000);
+}
+</script>
+</head>
+<body>
+<div id="login">
+  <input type="text" id="username" placeholder="Введите имя">
+  <button onclick="loginUser()">Войти</button>
+</div>
+
+<div id="main" style="display:none;">
+  <button onclick="becomeCandidate()">Стать кандидатом</button>
+  <button onclick="alert('Ждем голосование')">Ждать голосование</button>
+
+  <div id="adminPanel" style="display:none;">
+    <button onclick="startVoting()">Начать голосование</button>
+    <button onclick="finishVoting()">Готово</button>
+    <button onclick="resetSystem()">Сначала</button>
+  </div>
+
+  <div id="candidates"></div>
+  <div id="results"></div>
+</div>
+</body>
+</html>
