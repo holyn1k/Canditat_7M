@@ -27,7 +27,7 @@ const firebaseConfig = {
   measurementId: "G-7SD5YN9NBF"
 };
 
-// Инициализация
+// Инициализация Firebase
 firebase.initializeApp(firebaseConfig);
 const db = firebase.firestore();
 
@@ -51,13 +51,13 @@ function loginUser(){
   userRef.get().then(docSnap=>{
     if(!docSnap.exists){
       userRef.set({name:currentUser,isCandidate:false,hasVoted:false})
-        .catch(err=>alert("Ошибка при создании пользователя: "+err));
+        .catch(err=>console.log("Ошибка при создании пользователя:", err));
     }
   });
 
   if(currentUser === adminEmail) document.getElementById("adminPanel").style.display = "block";
 
-  loadCandidates();
+  loadCandidates(); 
 }
 
 // Стать кандидатом
@@ -72,7 +72,7 @@ function becomeCandidate(){
       db.collection("users").doc(currentUser).update({isCandidate:true});
       alert("Вы зарегистрированы как кандидат!");
     })
-    .catch(err=>alert("Ошибка при сохранении кандидата: "+err));
+    .catch(err=>console.log("Ошибка при сохранении кандидата:", err));
 }
 
 // Начать голосование
@@ -97,7 +97,7 @@ function vote(id){
       candRef.update({votes})
         .then(()=> userRef.update({hasVoted:true}))
         .then(()=> alert("Ваш голос учтён!"))
-        .catch(err=>alert("Ошибка при голосовании: "+err));
+        .catch(err=>console.log("Ошибка при голосовании:", err));
     });
   });
 }
@@ -153,7 +153,7 @@ function startOver(){
   alert("Система сброшена!");
 }
 
-// Загрузка кандидатов через get() (обновление каждые 5 секунд)
+// Загрузка кандидатов через get() каждые 5 секунд
 function loadCandidates(){
   db.collection("candidates").get().then(snapshot=>{
     const div = document.getElementById("candidates");
@@ -166,14 +166,13 @@ function loadCandidates(){
         ${votingStarted && !votingFinished ? `<button onclick="vote('${docSnap.id}')">Голосовать</button>`:""}`;
       div.appendChild(item);
     });
-  }).catch(err=>console.log("Ошибка загрузки кандидатов:",err));
+  }).catch(err=>console.log("Ошибка загрузки кандидатов:", err));
 }
 
-// Автовход
+// Автовход и автообновление
 window.onload = ()=>{
   const saved = localStorage.getItem("username");
   if(saved){ document.getElementById("username").value=saved; loginUser(); }
-  // Обновление кандидатов каждые 5 секунд
   setInterval(()=>{ if(currentUser) loadCandidates(); }, 5000);
 }
 </script>
