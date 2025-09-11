@@ -7,12 +7,11 @@
 <style>
   body{font-family:sans-serif; padding:20px;}
   #main, #adminPanel, #results{margin-top:20px;}
+  div.candidate{border:1px solid #ccc; padding:10px; margin-bottom:10px;}
 </style>
-<script type="module">
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.3/firebase-app.js";
-import { getFirestore, collection, doc, setDoc, getDoc, updateDoc, getDocs, onSnapshot, deleteDoc } from "https://www.gstatic.com/firebasejs/10.12.3/firebase-firestore.js";
-import { getStorage, ref, uploadBytes, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.12.3/firebase-storage.js";
-
+<script src="https://www.gstatic.com/firebasejs/10.12.3/firebase-app.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.3/firebase-firestore.js"></script>
+<script>
 const firebaseConfig = {
   apiKey: "AIzaSyB0b1Tufdw29dA0TySB37FGOygCmvDN13c",
   authDomain: "canditat-f581e.firebaseapp.com",
@@ -23,16 +22,16 @@ const firebaseConfig = {
   measurementId: "G-7SD5YN9NBF"
 };
 
-const app = initializeApp(firebaseConfig);
-const db = getFirestore(app);
-const storage = getStorage(app);
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
 
 const adminEmail = "holyn1k3@gmail.com";
 let currentUser = null;
 let votingStarted = false;
 let votingFinished = false;
 
-window.loginUser = async function() {
+// Вход
+function loginUser(){
   const nameInput = document.getElementById("username");
   const name = nameInput.value.trim();
   if(!name) return alert("Введите имя!");
@@ -42,64 +41,67 @@ window.loginUser = async function() {
   document.getElementById("login").style.display = "none";
   document.getElementById("main").style.display = "block";
 
-  const userRef = doc(db,"users",currentUser);
-  const userSnap = await getDoc(userRef);
-  if(!userSnap.exists()){
-    await setDoc(userRef,{ name: currentUser, isCandidate:false, hasVoted:false });
-  }
+  const userRef = db.collection("users").doc(currentUser);
+  userRef.get().then(docSnap=>{
+    if(!docSnap.exists){
+      userRef.set({name:currentUser, isCandidate:false, hasVoted:false});
+    }
+  });
 
   if(currentUser === adminEmail) document.getElementById("adminPanel").style.display = "block";
+
   loadCandidates();
 }
 
-window.becomeCandidate = async function() {
+// Стать кандидатом
+function becomeCandidate(){
   const desc = prompt("Введите описание себя:");
   if(!desc) return;
-  const fileInput = document.createElement("input");
-  fileInput.type = "file";
-  fileInput.accept = "image/*";
-  fileInput.onchange = async e=>{
-    const file = e.target.files[0];
-    if(!file) return;
-    const storageRef = ref(storage, `candidates/${currentUser}_${Date.now()}`);
-    await uploadBytes(storageRef,file);
-    const photoURL = await getDownloadURL(storageRef);
-    await setDoc(doc(db,"candidates",currentUser),{ name:currentUser, desc, photoURL, votes:0 });
-    await updateDoc(doc(db,"users",currentUser),{ isCandidate:true });
-    alert("Вы зарегистрированы как кандидат!");
-  }
-  fileInput.click();
+  const candRef = db.collection("candidates").doc(currentUser);
+  candRef.set({name:currentUser, desc:desc, votes:0});
+  db.collection("users").doc(currentUser).update({isCandidate:true});
+  alert("Вы зарегистрированы как кандидат!");
 }
 
-window.startVoting = ()=>{ votingStarted = true; alert("Голосование началось!"); }
-window.vote = async function(id){
+// Начать голосование
+function startVoting(){
+  votingStarted = true;
+  alert("Голосование началось!");
+}
+
+// Голосовать
+function vote(id){
   if(!votingStarted) return alert("Голосование ещё не началось!");
   if(votingFinished) return alert("Голосование завершено!");
-  const userRef = doc(db,"users",currentUser);
-  const userSnap = await getDoc(userRef);
-  if(userSnap.data().hasVoted) return alert("Вы уже голосовали!");
-  const candRef = doc(db,"candidates",id);
-  const candSnap = await getDoc(candRef);
-  await updateDoc(candRef,{ votes:(candSnap.data().votes||0)+1 });
-  await updateDoc(userRef,{ hasVoted:true });
-  alert("Ваш голос учтён!");
-}
-
-window.finishVoting = async function() {
-  votingFinished = true;
-  const snapshot = await getDocs(collection(db,"candidates"));
-  let candidates = [];
-  snapshot.forEach(docSnap=>{
-    candidates.push({ id:docSnap.id, ...docSnap.data() });
+  const userRef = db.collection("users").doc(currentUser);
+  userRef.get().then(docSnap=>{
+    if(docSnap.data().hasVoted) return alert("Вы уже голосовали!");
+    const candRef = db.collection("candidates").doc(id);
+    candRef.get().then(cSnap=>{
+      candRef.update({votes:(cSnap.data().votes||0)+1});
+      userRef.update({hasVoted:true});
+      alert("Ваш голос учтён!");
+    });
   });
-  candidates.sort((a,b)=>b.votes-b.votes);
-  if(candidates.length>0) displayWinner(candidates[0], candidates);
 }
 
+// Завершить голосование
+function finishVoting(){
+  votingFinished = true;
+  db.collection("candidates").get().then(snapshot=>{
+    let candidates=[];
+    snapshot.forEach(docSnap=>candidates.push({id:docSnap.id,...docSnap.data()}));
+    candidates.sort((a,b)=>b.votes-a.votes);
+    if(candidates.length>0) displayWinner(candidates[0],candidates);
+  });
+}
+
+// Показ победителя
 function displayWinner(winner,candidates){
   const resultsDiv = document.getElementById("results");
   resultsDiv.innerHTML = `<h2>Победитель: ${winner.name}</h2>
-    <img src="${winner.photoURL}" width="200"><p>${winner.desc}</p><p>Голосов: ${winner.votes}</p>`;
+    <p>${winner.desc}</p>
+    <p>Голосов: ${winner.votes}</p>`;
   if(currentUser === adminEmail){
     const btn = document.createElement("button");
     btn.innerText = "Переизбрать депутата";
@@ -108,42 +110,49 @@ function displayWinner(winner,candidates){
   }
 }
 
-window.manualWinnerSelection = function(candidates){
+// Переизбрать вручную
+function manualWinnerSelection(candidates){
   let names = candidates.map(c=>c.name).join("\n");
   let choice = prompt("Выберите нового победителя:\n"+names);
   if(!choice) return;
   const selected = candidates.find(c=>c.name===choice);
   if(!selected) return alert("Кандидат не найден!");
-  displayWinner(selected, candidates);
+  displayWinner(selected,candidates);
 }
 
-window.startOver = async function(){
-  const candsSnap = await getDocs(collection(db,"candidates"));
-  for(const docSnap of candsSnap.docs) await deleteDoc(doc(db,"candidates",docSnap.id));
-  const usersSnap = await getDocs(collection(db,"users"));
-  for(const docSnap of usersSnap.docs){
-    await updateDoc(doc(db,"users",docSnap.id),{ hasVoted:false, isCandidate:false });
-  }
+// Сброс системы
+function startOver(){
+  db.collection("candidates").get().then(snapshot=>{
+    snapshot.forEach(doc=>db.collection("candidates").doc(doc.id).delete());
+  });
+  db.collection("users").get().then(snapshot=>{
+    snapshot.forEach(doc=>{
+      db.collection("users").doc(doc.id).update({hasVoted:false,isCandidate:false});
+    });
+  });
   votingStarted=false; votingFinished=false;
   document.getElementById("results").innerHTML="";
   alert("Система сброшена!");
 }
 
+// Загрузка кандидатов
 function loadCandidates(){
-  onSnapshot(collection(db,"candidates"),snapshot=>{
+  db.collection("candidates").onSnapshot(snapshot=>{
     const div = document.getElementById("candidates");
     div.innerHTML="";
     snapshot.forEach(docSnap=>{
       const c = docSnap.data();
       const item = document.createElement("div");
-      item.innerHTML = `<h3>${c.name}</h3><img src="${c.photoURL}" width="100"><p>${c.desc}</p>
-      ${votingStarted && !votingFinished ? `<button onclick="vote('${docSnap.id}')">Голосовать</button>`:""}`;
+      item.className = "candidate";
+      item.innerHTML = `<h3>${c.name}</h3><p>${c.desc}</p>
+        ${votingStarted && !votingFinished ? `<button onclick="vote('${docSnap.id}')">Голосовать</button>`:""}`;
       div.appendChild(item);
     });
   });
 }
 
-window.onload=()=>{
+// Автовход
+window.onload = ()=>{
   const saved = localStorage.getItem("username");
   if(saved){ document.getElementById("username").value=saved; loginUser(); }
 }
@@ -154,14 +163,17 @@ window.onload=()=>{
   <input type="text" id="username" placeholder="Введите имя">
   <button onclick="loginUser()">Войти</button>
 </div>
+
 <div id="main" style="display:none;">
   <button onclick="becomeCandidate()">Стать кандидатом</button>
   <button onclick="alert('Ждем голосование')">Ждать голосование</button>
+
   <div id="adminPanel" style="display:none;">
     <button onclick="startVoting()">Начать голосование</button>
     <button onclick="finishVoting()">Готово</button>
     <button onclick="startOver()">Сначала</button>
   </div>
+
   <div id="candidates"></div>
   <div id="results"></div>
 </div>
