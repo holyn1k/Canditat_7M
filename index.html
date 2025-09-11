@@ -1,174 +1,185 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>HolyВыборы депутата 7М</title>
-  <script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.3/firebase-app.js";
-    import { getFirestore, collection, addDoc, doc, getDocs, updateDoc, onSnapshot, deleteDoc } from "https://www.gstatic.com/firebasejs/10.12.3/firebase-firestore.js";
-    import { getStorage, ref, uploadBytes, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.12.3/firebase-storage.js";
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HolyВыборы</title>
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.3/firebase-app.js";
+  import { getFirestore, collection, doc, setDoc, updateDoc, getDoc, getDocs, onSnapshot, deleteDoc, query } from "https://www.gstatic.com/firebasejs/10.12.3/firebase-firestore.js";
+  import { getStorage, ref, uploadBytes, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.12.3/firebase-storage.js";
 
-    // Firebase config
-    const firebaseConfig = {
-      apiKey: "AIzaSyB0b1Tufdw29dA0TySB37FGOygCmvDN13c",
-      authDomain: "canditat-f581e.firebaseapp.com",
-      projectId: "canditat-f581e",
-      storageBucket: "canditat-f581e.appspot.com",
-      messagingSenderId: "696110380405",
-      appId: "1:696110380405:web:834f820e3fa1bfd96e0f3c",
-      measurementId: "G-7SD5YN9NBF"
+  const firebaseConfig = {
+    apiKey: "AIzaSyB0b1Tufdw29dA0TySB37FGOygCmvDN13c",
+    authDomain: "canditat-f581e.firebaseapp.com",
+    projectId: "canditat-f581e",
+    storageBucket: "canditat-f581e.appspot.com",
+    messagingSenderId: "696110380405",
+    appId: "1:696110380405:web:834f820e3fa1bfd96e0f3c",
+    measurementId: "G-7SD5YN9NBF"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db = getFirestore(app);
+  const storage = getStorage(app);
+
+  const adminEmail = "holyn1k3@gmail.com";
+
+  let currentUser = null;
+  let votingStarted = false;
+  let votingFinished = false;
+
+  // DOM
+  const loginDiv = document.getElementById("login");
+  const mainDiv = document.getElementById("main");
+  const adminPanel = document.getElementById("adminPanel");
+  const candidatesDiv = document.getElementById("candidates");
+  const resultsDiv = document.getElementById("results");
+
+  // Вход
+  window.loginUser = async function() {
+    const nameInput = document.getElementById("username");
+    const name = nameInput.value.trim();
+    if(!name) return alert("Введите имя!");
+    currentUser = name;
+    localStorage.setItem("username", name);
+
+    loginDiv.style.display = "none";
+    mainDiv.style.display = "block";
+
+    // Создать пользователя в Firestore
+    const userRef = doc(db,"users",currentUser);
+    const userSnap = await getDoc(userRef);
+    if(!userSnap.exists()) {
+      await setDoc(userRef,{ name: currentUser, isCandidate:false, hasVoted:false });
+    }
+
+    if(currentUser === adminEmail) adminPanel.style.display = "block";
+    loadCandidates();
+  }
+
+  // Стать кандидатом
+  window.becomeCandidate = async function() {
+    const desc = prompt("Введите описание себя:");
+    if(!desc) return;
+    const fileInput = document.createElement("input");
+    fileInput.type = "file";
+    fileInput.accept = "image/*";
+    fileInput.onchange = async e => {
+      const file = e.target.files[0];
+      if(!file) return;
+      const storageRef = ref(storage, `candidates/${currentUser}_${Date.now()}`);
+      await uploadBytes(storageRef,file);
+      const photoURL = await getDownloadURL(storageRef);
+
+      const candRef = doc(db,"candidates",currentUser);
+      await setDoc(candRef,{ name:currentUser, desc, photoURL, votes:0 });
+
+      const userRef = doc(db,"users",currentUser);
+      await updateDoc(userRef,{ isCandidate:true });
+
+      alert("Вы зарегистрированы как кандидат!");
     };
+    fileInput.click();
+  }
 
-    const app = initializeApp(firebaseConfig);
-    const db = getFirestore(app);
-    const storage = getStorage(app);
+  // Начать голосование
+  window.startVoting = function() {
+    votingStarted = true;
+    alert("Голосование началось!");
+  }
 
-    let currentUser = null;
-    const adminEmail = "holyn1k3@gmail.com";
-    let votingStarted = false;
-    let votingFinished = false;
+  // Голосовать
+  window.vote = async function(id) {
+    if(!votingStarted) return alert("Голосование еще не началось!");
+    if(votingFinished) return alert("Голосование завершено!");
 
-    // DOM Elements
-    const loginDiv = document.getElementById("login");
-    const mainDiv = document.getElementById("main");
-    const voteDiv = document.getElementById("voteSection");
-    const candidatesDiv = document.getElementById("candidates");
-    const resultsDiv = document.getElementById("results");
-    const adminPanel = document.getElementById("adminPanel");
+    const userRef = doc(db,"users",currentUser);
+    const userSnap = await getDoc(userRef);
+    if(userSnap.data().hasVoted) return alert("Вы уже голосовали!");
 
-    // Вход пользователя
-    window.loginUser = async function() {
-      const nameInput = document.getElementById("username");
-      const name = nameInput.value.trim();
-      if(!name) return alert("Введите имя!");
-      currentUser = name;
-      localStorage.setItem("username", name);
-      loginDiv.style.display = "none";
-      mainDiv.style.display = "block";
+    const candRef = doc(db,"candidates",id);
+    await updateDoc(candRef,{ votes: ( (await getDoc(candRef)).data().votes || 0 ) + 1 });
+    await updateDoc(userRef,{ hasVoted:true });
 
-      if(currentUser === adminEmail) {
-        adminPanel.style.display = "block";
-      }
-      loadCandidates();
-    }
+    alert("Ваш голос учтён!");
+  }
 
-    // Стать кандидатом
-    window.becomeCandidate = async function() {
-      const desc = prompt("Введите описание себя:");
-      const fileInput = document.createElement("input");
-      fileInput.type = "file";
-      fileInput.accept = "image/*";
-      fileInput.onchange = async e => {
-        const file = e.target.files[0];
-        if(!file) return;
-        const storageRef = ref(storage, `candidates/${currentUser}_${Date.now()}`);
-        await uploadBytes(storageRef, file);
-        const photoURL = await getDownloadURL(storageRef);
-        await addDoc(collection(db,"candidates"), { name: currentUser, desc, photoURL, votes: 0 });
-        alert("Вы зарегистрированы как кандидат!");
-      };
-      fileInput.click();
-    }
+  // Завершить голосование
+  window.finishVoting = async function() {
+    votingFinished = true;
+    const snapshot = await getDocs(collection(db,"candidates"));
+    let maxVotes=-1;
+    let winner=null;
+    snapshot.forEach(docSnap=>{
+      const data = docSnap.data();
+      if(data.votes>maxVotes){ maxVotes=data.votes; winner=data; }
+    });
+    if(winner) resultsDiv.innerHTML = `<h2>Победитель: ${winner.name}</h2>
+      <img src="${winner.photoURL}" width="200">
+      <p>${winner.desc}</p>`;
+  }
 
-    // Начать голосование (админ)
-    window.startVoting = async function() {
-      votingStarted = true;
-      alert("Голосование началось!");
-      renderCandidates();
-    }
+  // Начать сначала
+  window.startOver = async function() {
+    // Удаляем всех кандидатов
+    const snapshot = await getDocs(collection(db,"candidates"));
+    snapshot.forEach(async docSnap=>{ await deleteDoc(doc(db,"candidates",docSnap.id)); });
 
-    // Голосовать
-    window.vote = async function(id) {
-      if(!votingStarted) return alert("Голосование еще не началось!");
-      if(votingFinished) return alert("Голосование завершено!");
-      const voteDoc = doc(db,"candidates",id);
-      const snap = await voteDoc.get();
-      await updateDoc(voteDoc,{ votes: (snap.data().votes || 0) + 1 });
-      alert("Ваш голос учтён!");
-      renderCandidates();
-    }
+    // Сбрасываем голосование пользователей
+    const usersSnap = await getDocs(collection(db,"users"));
+    usersSnap.forEach(async docSnap=>{ await updateDoc(doc(db,"users",docSnap.id),{ hasVoted:false, isCandidate:false }); });
 
-    // Завершить голосование и показать результаты (админ)
-    window.finishVoting = async function() {
-      votingFinished = true;
-      const snapshot = await getDocs(collection(db,"candidates"));
-      let maxVotes = -1;
-      let winner = null;
-      snapshot.forEach(docSnap => {
-        const data = docSnap.data();
-        if(data.votes > maxVotes) { maxVotes = data.votes; winner = data; }
-      });
-      if(winner) {
-        resultsDiv.innerHTML = `<h2>Победитель: ${winner.name}</h2><img src="${winner.photoURL}" width="200"><p>${winner.desc}</p>`;
-      }
-    }
+    votingStarted=false;
+    votingFinished=false;
+    resultsDiv.innerHTML="";
+    alert("Система сброшена!");
+  }
 
-    // Начать сначала (админ)
-    window.startOver = async function() {
-      const snapshot = await getDocs(collection(db,"candidates"));
-      snapshot.forEach(async docSnap => {
-        await deleteDoc(doc(db,"candidates",docSnap.id));
-      });
-      votingStarted = false;
-      votingFinished = false;
-      resultsDiv.innerHTML = "";
-      renderCandidates();
-      alert("Система сброшена!");
-    }
-
-    // Загрузка кандидатов
-    async function loadCandidates() {
-      onSnapshot(collection(db,"candidates"), snapshot => {
-        renderCandidates(snapshot);
-      });
-    }
-
-    function renderCandidates(snapshot) {
-      candidatesDiv.innerHTML = "";
-      snapshot?.forEach(docSnap => {
+  // Загрузка кандидатов
+  async function loadCandidates() {
+    onSnapshot(collection(db,"candidates"),snapshot=>{
+      candidatesDiv.innerHTML="";
+      snapshot.forEach(docSnap=>{
         const cand = docSnap.data();
         const div = document.createElement("div");
-        div.innerHTML = `<h3>${cand.name}</h3>
+        div.innerHTML=`<h3>${cand.name}</h3>
           <img src="${cand.photoURL}" width="100">
           <p>${cand.desc}</p>
           ${votingStarted && !votingFinished ? `<button onclick="vote('${docSnap.id}')">Голосовать</button>` : ""}`;
         candidatesDiv.appendChild(div);
       });
-    }
+    });
+  }
 
-    // Автовход
-    window.onload = () => {
-      const savedUser = localStorage.getItem("username");
-      if(savedUser) {
-        document.getElementById("username").value = savedUser;
-        window.loginUser();
-      }
+  // Автовход
+  window.onload = ()=>{
+    const savedUser = localStorage.getItem("username");
+    if(savedUser){
+      document.getElementById("username").value=savedUser;
+      window.loginUser();
     }
-  </script>
+  }
+</script>
 </head>
 <body>
-  <div id="login">
-    <input type="text" id="username" placeholder="Введите имя">
-    <button onclick="loginUser()">Войти</button>
+<div id="login">
+  <input type="text" id="username" placeholder="Введите имя">
+  <button onclick="loginUser()">Войти</button>
+</div>
+
+<div id="main" style="display:none;">
+  <button onclick="becomeCandidate()">Стать кандидатом</button>
+  <button onclick="alert('Ждем голосование')">Ждать голосование</button>
+
+  <div id="adminPanel" style="display:none;">
+    <button onclick="startVoting()">Начать голосование</button>
+    <button onclick="finishVoting()">Готово</button>
+    <button onclick="startOver()">Сначала</button>
   </div>
 
-  <div id="main" style="display:none;">
-    <button onclick="becomeCandidate()">Стать кандидатом</button>
-    <button onclick="alert('Ждем голосование')">Ждать голосование</button>
-
-    <div id="adminPanel" style="display:none;">
-      <button onclick="startVoting()">Начать голосование</button>
-      <button onclick="finishVoting()">Готово</button>
-      <button onclick="startOver()">Сначала</button>
-    </div>
-
-    <div id="voteSection">
-      <h2>Кандидаты:</h2>
-      <div id="candidates"></div>
-    </div>
-
-    <div id="results"></div>
-  </div>
+  <div id="candidates"></div>
+  <div id="results"></div>
+</div>
 </body>
 </html>
